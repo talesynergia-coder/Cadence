@@ -461,14 +461,15 @@ function reviseCard(){const d=dueRev(),c=h('section',{class:'card'});c.append(h(
   return c}
 function doRevised(x){const i=x.rev.i+1;x.rev=i>=INT.length?null:{i,next:addDays(today(),INT[i])};if(!x.rev)toast('Fully revised — “'+x.name+'” is locked in');change()}
 function tasksCard(){const c=h('section',{class:'card'}),td=today();
-  const list=S.tasks.filter(t=>t.date===td||(!t.done&&t.date<td));
+  const list=S.tasks.filter(t=>t.date===td||(!t.done&&t.date<td)).sort((a,b)=>(b.plan?1:0)-(a.plan?1:0));
   c.append(h('div',{class:'ch2'},h('h2',null,'Today’s plan'),h('small',null,list.filter(t=>t.done).length+'/'+list.length+' done')));
   const rl=h('div',{class:'ruled'});
-  list.forEach(t=>rl.append(h('div',{class:'task'+(t.done?' done':'')},h('button',{class:'ck'+(t.done?' on':''),onclick:()=>{t.done=!t.done;change()}},t.done?'✓':''),h('span',null,t.text),t.date<td&&!t.done?h('em',null,'from '+dl(t.date,{weekday:'short'})):null,h('button',{class:'x',onclick:()=>{S.tasks=S.tasks.filter(q=>q.id!==t.id);change()}},'×'))));
+  list.forEach(t=>rl.append(h('div',{class:'task'+(t.done?' done':'')},h('button',{class:'ck'+(t.done?' on':''),onclick:()=>{t.done=!t.done;change()}},t.done?'✓':''),h('span',null,t.text),t.plan?h('em',null,'plan'):null,t.date<td&&!t.done?h('em',null,'from '+dl(t.date,{weekday:'short'})):null,h('button',{class:'x',onclick:()=>{S.tasks=S.tasks.filter(q=>q.id!==t.id);change()}},'×'))));
   const inp=h('input',{placeholder:'Add a task — e.g. 30 Electrostatics MCQs',onkeydown:e=>{if(e.key==='Enter')add()}});
   const add=()=>{const v=inp.value.trim();if(!v)return;S.tasks.push({id:uid(),date:td,text:v,done:false});change();setTimeout(()=>$('#main .ruled+.row input')?.focus(),30)};
   const ahead=S.tasks.filter(t=>!t.done&&t.date>td).length;
-  if(!list.length)rl.append(h('div',{class:'task'},h('span',{style:'color:var(--mut)'},ahead?ahead+' task'+(ahead>1?'s':'')+' planned for the days ahead':'Nothing planned yet')));
+  const restToday=S.plan&&(S.plan.days.find(x=>x.date===td)||{}).rest;
+  if(!list.length)rl.append(h('div',{class:'task'},h('span',{style:'color:var(--mut)'},restToday?'Rest day in your plan — recover and consolidate'+(ahead?' · '+ahead+' task'+(ahead>1?'s':'')+' planned ahead':''):ahead?ahead+' task'+(ahead>1?'s':'')+' planned for the days ahead':'Nothing planned yet')));
   c.append(rl,h('div',{class:'row',style:'margin-top:12px'},inp,h('button',{class:'btn ink',onclick:add},'Add')));
   if(S.plan)c.append(h('button',{class:'btn sm',style:'margin-top:10px',onclick:()=>go('plan')},'Open study plan'));
   S.tasks=S.tasks.filter(t=>t.date>=addDays(td,-14));return c}
@@ -1014,8 +1015,8 @@ function genPlan(cfg,groups,weights){
   if(pd(last)<pd(start))last=start;
   const offCount=clamp(7-(cfg.daysPerWeek||6),0,3);
   const isOff=dw=>(offCount>=1&&dw===0)||(offCount>=2&&dw===6)||(offCount>=3&&dw===5);
-  const work=[],all=[];
-  for(let d=start;pd(d)<=pd(last);d=addDays(d,1)){all.push(d);if(!isOff(pd(d).getDay()))work.push(d)}
+  const work=[],all=[],startMs=pd(start).getTime();
+  for(let d=start;pd(d)<=pd(last);d=addDays(d,1)){all.push(d);if(pd(d).getTime()===startMs||!isOff(pd(d).getDay()))work.push(d)}
   if(!work.length)work.push(start);
   const workSet=new Set(work);
   const nextWork=d=>{for(let i=0;i<14;i++){if(workSet.has(d))return d;d=addDays(d,1)}return null};
@@ -1197,7 +1198,8 @@ function planForm(){
       groups.forEach(g=>ensureSubject(g.subject));
       const cfg={start:today(),examDate:S.exam.date,dailyMin:Math.round(clamp(+hrs.value||6,.5,16)*60),daysPerWeek:+dpw.value,blockMin:+blk.value,days:Math.round(clamp(+len.value||0,0,400))};
       S.plan=genPlan(cfg,groups,Object.assign({},pw));S.plan.text=ta.value;S.sylDraft=ta.value;S.planCfg={dailyMin:cfg.dailyMin,daysPerWeek:cfg.daysPerWeek,blockMin:cfg.blockMin,days:cfg.days};save();
-      toast(S.plan.tight?'Plan built — some chapters won’t fit before the exam':'Plan ready · '+fm(S.plan.totalMin)+' across '+S.plan.workDays+' days',4000);render()
+      const added=planToTasks();
+      toast(S.plan.tight?'Plan built and added to Today’s plan — some chapters won’t fit before the exam':'Plan ready · '+fm(S.plan.totalMin)+' over '+S.plan.workDays+' days · '+S.plan.taskCount+' blocks waiting in Today’s plan',4600);render()
     }},S.plan?'Rebuild plan':'Generate plan'),
     h('p',{class:'note',style:'margin-top:10px'},'Cadence schedules 72% of your time for first-time learning, keeps 18% free for spaced revision and leaves the rest as slack, then interleaves subjects so no day is a single block. Your syllabus and settings are saved on this device as you type; everything is computed here.'));
   upd();return c
@@ -1216,9 +1218,9 @@ function planResult(p){
     c.append(al)
   }
   c.append(h('div',{class:'row wrap',style:'margin:14px 0 10px'},
-    h('button',{class:'btn pri',onclick:applyPlan},'Add next 7 days to Today’s plan'),
-    h('button',{class:'btn sm',onclick:()=>{if(confirm('Delete this plan?')){S.plan=null;save();render()}}},'Delete plan')));
-  if(p.applied)c.append(h('p',{class:'note',style:'margin-bottom:10px'},'Added to your tasks on '+dl(p.applied)+'. Blocks stay here as your long-range blueprint.'));
+    h('button',{class:'btn pri',onclick:applyPlan},p.applied?'Re-sync to Today’s plan':'Add to Today’s plan'),
+    h('button',{class:'btn sm',onclick:()=>{if(confirm('Delete this plan?')){S.plan=null;S.tasks=S.tasks.filter(t=>!t.plan||t.done);save();render()}}},'Delete plan')));
+  if(p.applied){const n=h('p',{class:'note',style:'margin-bottom:10px'},'Every block is in Today’s plan ('+(p.taskCount||0)+' tickable tasks, '+dl(p.cfg.start,{day:'numeric',month:'short'})+' → '+dl(p.cfg.last,{day:'numeric',month:'short'})+'). Each day’s blocks appear on that morning, tagged ');n.append(h('em',null,'plan'),'.');c.append(n)}
   const firstOpen=Math.max(0,weeks.findIndex(w=>w.days.some(d=>d.blocks.length)));
   weeks.slice(0,20).forEach((w,i)=>{
     const mins=w.days.reduce((a,d)=>a+d.blocks.reduce((x,b)=>x+b.min,0),0);
@@ -1238,21 +1240,26 @@ function planResult(p){
   c.append(h('p',{class:'note',style:'margin-top:12px'},'Every chapter you learn gets revision blocks at 1, 3, 7, 21 and 45 days. Tick chapters off in Syllabus and the Focus screen keeps serving the ones that are due.'));
   return c
 }
-function applyPlan(){
-  const p=S.plan;if(!p)return;
+function planToTasks(){
+  const p=S.plan;if(!p)return{tk:0,ch:0};
   let ch=0,tk=0;
   p.units.forEach(u=>{ensureSubject(u.subject);
     if(!S.chapters.some(c=>c.name.toLowerCase()===u.chapter.toLowerCase()&&(c.subject||'')===u.subject)){
       S.chapters.push({id:uid(),name:u.chapter,subject:u.subject,done:false,left:'',doneAt:null,conf:0,rev:null});ch++
     }
   });
-  const horizon=addDays(today(),6);
-  p.days.filter(d=>d.date>=today()&&d.date<=horizon).forEach(d=>d.blocks.forEach(b=>{
+  S.tasks=S.tasks.filter(t=>!(t.plan&&!t.done));
+  p.days.filter(d=>d.date>=today()).forEach(d=>d.blocks.forEach(b=>{
     const text=(b.subject?b.subject+' · ':'')+b.title+' · '+fm(b.min)+(b.kind==='revise'?' (revision)':'');
-    if(!S.tasks.some(t=>t.date===d.date&&t.text===text)){S.tasks.push({id:uid(),date:d.date,text,done:false});tk++}
+    if(!S.tasks.some(t=>t.date===d.date&&t.text===text)){S.tasks.push({id:uid(),date:d.date,text,done:false,plan:true});tk++}
   }));
-  p.applied=today();save();
-  toast('Added '+tk+' task'+(tk===1?'':'s')+(ch?' and '+ch+' chapter'+(ch===1?'':'s'):'')+' to your app');
+  p.applied=today();p.taskCount=S.tasks.filter(t=>t.plan&&t.date>=today()&&t.date<=p.cfg.last).length;save();
+  return{tk,ch}
+}
+function applyPlan(){
+  const p=S.plan;if(!p)return;
+  const r=planToTasks();
+  toast('Today’s plan synced · '+(p.taskCount||0)+' blocks'+(r.ch?' · '+r.ch+' chapter'+(r.ch===1?'':'s')+' added':''));
   change()
 }
 
