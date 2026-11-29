@@ -168,6 +168,15 @@ h2{font-family:var(--serif);font-weight:600;font-size:21px;letter-spacing:-.01em
 .drop .ic svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .drop b{display:block;font-size:13.5px}
 .drop small{display:block;color:var(--mut);font-size:12px;margin-top:1px}
+.revbox{margin-top:14px;padding:16px 18px;border-radius:16px;border:1px solid color-mix(in srgb,var(--acc) 30%,var(--line));background:color-mix(in srgb,var(--acc) 5%,transparent)}
+.revh{display:flex;justify-content:space-between;gap:10px;align-items:baseline;margin-bottom:8px;flex-wrap:wrap}
+.revh b{font-family:var(--serif);font-size:18px;font-weight:600}
+.revh small{color:var(--mut);font-size:12px}
+.revrow{display:grid;grid-template-columns:120px 1fr;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:13.5px;align-items:baseline}
+.revrow:first-of-type{border-top:0}
+.revrow b{font-weight:700}
+.revrow span{color:var(--mut)}
+@media(max-width:520px){.revrow{grid-template-columns:1fr;gap:2px}}
 .wk>summary:hover{color:var(--acc)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}}
 /* planner */
@@ -874,17 +883,26 @@ function loadOcr(){
   });
   return ocrP
 }
-async function shrinkImage(file,max=1800){
+async function prepareImage(file,max=2200){
   try{
-    const bmp=await createImageBitmap(file),k=Math.min(1,max/Math.max(bmp.width,bmp.height));
-    if(k>=1)return file;
-    const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);
-    c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
-    return await new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',.92))
+    const bmp=await createImageBitmap(file);
+    const k=Math.min(3,Math.max(1,max/Math.max(bmp.width,bmp.height)));
+    const w=Math.round(bmp.width*k),h=Math.round(bmp.height*k);
+    const c=document.createElement('canvas');c.width=w;c.height=h;
+    const x=c.getContext('2d',{willReadFrequently:true});
+    x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';
+    x.drawImage(bmp,0,0,w,h);
+    const d=x.getImageData(0,0,w,h),p=d.data,gray=new Uint8ClampedArray(w*h);
+    let sum=0;
+    for(let i=0,j=0;i<p.length;i+=4,j++){const g=.299*p[i]+.587*p[i+1]+.114*p[i+2];gray[j]=g;sum+=g}
+    const mean=sum/(w*h),th=Math.max(55,Math.min(205,mean*.82));
+    for(let j=0;j<gray.length;j++){const v=gray[j]>th?255:0,i=j*4;p[i]=p[i+1]=p[i+2]=v;p[i+3]=255}
+    x.putImageData(d,0,0);
+    return await new Promise(r=>c.toBlob(b=>r(b||file),'image/png'))
   }catch(e){return file}
 }
 async function ocrImage(file,onProgress){
-  const T=await loadOcr(),img=await shrinkImage(file);
+  const T=await loadOcr(),img=await prepareImage(file);
   const r=await T.recognize(img,'eng',{logger:m=>{if(m.status==='recognizing text'&&onProgress)onProgress(m.progress||0)}});
   return (r&&r.data&&r.data.text)||''
 }
@@ -895,33 +913,99 @@ function chaptersToText(){
   if(gen.length){out.push('Other:','');gen.forEach(c=>out.push('- '+c.name))}
   return out.join('\n').trim()
 }
-function parseSyllabus(text){
-  const known=new Set(S.subjects.map(s=>s.n.toLowerCase()));
-  const kw=/^(physics|chemistry|biology|botany|zoology|mathematics|maths|math|english|general|science|evs|history|geography|economics|computer|reasoning|aptitude|gk|current affairs)$/i;
-  const groups=[];let cur=null;
-  const grp=n=>{n=String(n||'General').replace(/\s+/g,' ').trim()||'General';let g=groups.find(x=>x.subject.toLowerCase()===n.toLowerCase());if(!g){g={subject:n,chapters:[]};groups.push(g)}cur=g;return g};
-  const add=(sub,name)=>{name=String(name||'').replace(/\s+/g,' ').trim();if(!name)return;const g=sub?grp(sub):(cur||grp('General'));if(g.chapters.some(c=>c.toLowerCase()===name.toLowerCase()))return;g.chapters.push(name)};
-  const clean=s=>String(s||'').replace(/^[-–—•*+«»·○●▪▫~>]\s*/,'').replace(/^\d+[.)]\s+/,'').replace(/[;,]+\s*$/,'').trim();
-  text.split(/\r?\n/).forEach(raw=>{
-    const line=raw.trim();if(!line)return;
-    const heading=/^#{1,6}\s*/.test(line);
-    const body=clean(line.replace(/^#{1,6}\s*/,''));if(!body)return;
-    if(/^(syllabus|curriculum|contents|index|annual\s+exam(?:ination)?|examination|exam\s+pattern|class\s*\d+|term\s*\d+|academic\s+year|session\s*\d{4})\b/i.test(body))return;
-    const bullet=/^([-–—•*+]|\d+[.)])\s+/.test(line);
-    if(!bullet&&(known.has(body.toLowerCase())||kw.test(body))){grp(body);return}
-    const col=body.match(/^([^:]{1,52}):\s*(.*)$/);
-    if(col){
-      const left=col[1].trim(),right=col[2].trim();
-      const isSub=known.has(left.toLowerCase())||kw.test(left)||heading;
-      if(!right){grp(left);return}
-      if(isSub||!cur){grp(left);right.split(/[,;]/).map(clean).filter(Boolean).forEach(n=>add(left,n));return}
-    }
-    const dm=body.match(/^([^–—\-]{2,40}?)\s+[-–—]\s+(.+)$/);
-    if(dm&&(known.has(dm[1].trim().toLowerCase())||kw.test(dm[1].trim()))){add(dm[1].trim(),dm[2]);return}
-    add(null,body);
-  });
-  return groups.filter(g=>g.chapters.length)
+const SUBJ_ALIAS=[
+  ['Physics',['physics','phys','phy']],['Chemistry',['chemistry','chem']],
+  ['Botany',['botany','bot']],['Zoology',['zoology','zoo']],['Biology',['biology','bio']],
+  ['Mathematics',['mathematics','maths','math']],['English',['english','eng']],
+  ['Computer Science',['computer science','informatics','computer','cs']],
+  ['Economics',['economics','eco']],['History',['history']],['Geography',['geography']],
+  ['Accountancy',['accountancy','accounts','accounting']],['Business Studies',['business studies','business']],
+  ['General',['general studies','general knowledge','social science','current affairs','general','gk','evs','science','sst','reasoning','aptitude']]
+];
+const SUBJ_PAIRS=SUBJ_ALIAS.flatMap(([c,a])=>a.map(x=>[x,c])).sort((a,b)=>b[0].length-a[0].length);
+const SUBJ_MAP=new Map(SUBJ_PAIRS);
+const SUBJ_RE=new RegExp('^('+SUBJ_PAIRS.map(([a])=>a.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')\\b[\\s:\u2013\u2014|.\\-]*','i');
+const NOISE=/(allen|career\s+institute|test[-\s]?notice|\bnotice\b|\bsession\b|\bphase\b|pre[-\s]?medical|enthusiast|score\s+improvement|test\s+date|^date\s*:|test\s+pattern|^pattern\b|test\s+timing|^timing\b|south\s+zone|\bkota\b|rajasthan|path\s+to\s+success|^class\s*[:(]|^class\b|^subject\b|^syllabus$|full\s+test|\bmock\b|www\.|@|\bemail\b|\bphone\b|\bcontact\b|\bmax\.?\s*marks\b|\bduration\b|\binstructions?\b|\bmarks\b|\bneet\b|\bjee\b)/i;
+const MONTH_IX={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,sept:9,oct:10,nov:11,dec:12};
+const DATE_RE=/\b(\d{1,2})(?:st|nd|rd|th)?[\s./-](jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*[\s,./-]+(\d{2,4})\b/i;
+function dateFromText(s){
+  const m=String(s||'').match(DATE_RE);if(!m)return null;
+  const mo=MONTH_IX[m[2].toLowerCase()],d=+m[1];if(!mo||d<1||d>31)return null;
+  let y=+m[3];if(y<100)y+=2000;
+  return y+'-'+pad(mo)+'-'+pad(d)
 }
+function stripLine(s){
+  let t=String(s||'')
+    .replace(/^#{1,6}\s*/,'')
+    .replace(/^\s*\|+\s*/,'').replace(/\s*\|+\s*$/,'')
+    .replace(/^[-–—•*+«»·○●▪▫~>]\s*/,'')
+    .replace(/^\d+[.)]\s+/,'');
+  for(let i=0;i<3;i++)t=t.replace(/^(?:subject|syllabus|topic|topics|chapters?|portion|content|contents)\b[\s:–—|-]*/i,'');
+  return t.replace(/\s{2,}/g,' ').trim()
+}
+function cleanItem(s){
+  let t=String(s||'').replace(/^[-–—•*+«»·○●▪▫~>|]\s*/,'').replace(/[;,|]+$/,'').replace(/\.$/,'').replace(/\s{2,}/g,' ').trim();
+  if(/syllabus/i.test(t)&&t.length<45)t='Full Syllabus';
+  else t=t.replace(/^(?:(?:class|grade)\s*[\w\d]+\s+)?(?:full\s+)?syllabus$/i,'Full Syllabus');
+  return t.length>110?t.slice(0,110).trim():t
+}
+const splitItems=s=>String(s||'').split(/\s*(?:[,;+|]|\band\b)\s*/i).map(cleanItem).filter(Boolean);
+function matchSubjectLine(line){
+  const m=line.match(SUBJ_RE);if(!m)return null;
+  const subject=SUBJ_MAP.get(m[1].toLowerCase());if(!subject)return null;
+  const sep=line.slice(m[1].length,m[0].length),rest=line.slice(m[0].length).trim();
+  if(rest&&!/[:–—|\-]/.test(sep)&&/^(of|in|and|for|the|a|an|to|is|as)\b/i.test(rest))return null;
+  return {subject,rest}
+}
+function extractSyllabus(text){
+  const groups=[],pending=[];let cur=null,ignored=0,testDate=null;
+  const grp=name=>{
+    name=String(name||'General').replace(/\s+/g,' ').trim()||'General';
+    name=name.replace(/\b[a-z]/g,c=>c.toUpperCase());
+    let g=groups.find(x=>x.subject.toLowerCase()===name.toLowerCase());
+    if(!g){g={subject:name,chapters:[]};groups.push(g)}
+    cur=g;return g
+  };
+  const add=name=>{
+    name=cleanItem(name);if(!name||!cur)return;
+    if(cur.chapters.some(c=>c.toLowerCase()===name.toLowerCase()))return;
+    cur.chapters.push(name)
+  };
+  String(text||'').split(/\r?\n/).forEach(raw=>{
+    const line=stripLine(raw);if(!line)return;
+    if(!testDate&&/test|exam|date|syllabus|schedule/i.test(raw)){const d=dateFromText(raw);if(d)testDate=d}
+    const hit=matchSubjectLine(line);
+    if(hit){
+      cur=grp(hit.subject);
+      if(hit.rest)splitItems(hit.rest).forEach(add);
+      return
+    }
+    if(NOISE.test(line)){ignored++;return}
+    if(cur){
+      add(line.replace(/^(?:unit|chapter|ch|topic|module|part|paper)\s*[-–—:]?\s*[ivxlcdm\d]*\s*[:.\-–—]?\s*/i,''));
+      return
+    }
+    const col=line.match(/^([^:]{2,40}):\s*(.+)$/);
+    if(col&&!/^(unit|chapter|module|topic|part|paper|week|day|page|figure|table|note)\b/i.test(col[1].trim())){
+      grp(col[1]);splitItems(col[2]).forEach(add);return
+    }
+    pending.push(line);
+  });
+  let unassigned=0;
+  if(!groups.length&&pending.length){
+    const g={subject:'General',chapters:[]};
+    pending.forEach(l=>{const n=cleanItem(l);if(n&&!g.chapters.some(c=>c.toLowerCase()===n.toLowerCase()))g.chapters.push(n)});
+    if(g.chapters.length)groups.push(g)
+  }else if(groups.length&&pending.length){
+    const items=[];
+    pending.forEach(l=>{if(/,/.test(l)&&l.split(',').length>=2)splitItems(l).forEach(i=>{if(i)items.push(i)})});
+    if(items.length){grp('General');items.forEach(add);unassigned=items.length}
+  }
+  const out=groups.filter(g=>g.chapters.length);
+  return {groups:out,ignored:ignored+(out.length?pending.length:0),testDate,unassigned}
+}
+function parseSyllabus(text){return extractSyllabus(text).groups}
+const toSyllabusText=groups=>groups.map(g=>g.subject+':\n'+g.chapters.map(c=>'- '+c).join('\n')).join('\n\n');
 function genPlan(cfg,groups,weights){
   const start=cfg.start||today(),exam=cfg.examDate||S.exam.date;
   let last=addDays(exam,-1);if(pd(last)<pd(start))last=start;
@@ -1024,6 +1108,42 @@ function planForm(){
   const file=h('input',{type:'file',accept:'image/*',style:'display:none'});
   const stat=h('small',{style:'display:block;margin-top:8px;color:var(--mut);font-size:12px;min-height:16px'},'');
   const pick=h('button',{class:'btn sm',onclick:e=>{e.stopPropagation();file.click()}},'Choose photo');
+  const revBox=h('div');
+  const takeOrphans=(ex,toName)=>{
+    const gen=ex.groups.find(g=>g.subject==='General');if(!gen)return false;
+    let to=ex.groups.find(g=>g.subject.toLowerCase()===toName.toLowerCase());
+    if(!to){to={subject:toName,chapters:[]};ex.groups.push(to)}
+    gen.chapters.forEach(c=>{if(!to.chapters.some(x=>x.toLowerCase()===c.toLowerCase()))to.chapters.push(c)});
+    ex.groups=ex.groups.filter(g=>g!==gen);
+    return true
+  };
+  const drawReview=(ex,raw,assumed)=>{
+    revBox.textContent='';
+    if(ex&&ex.groups.length){
+      const n=ex.groups.reduce((a,g)=>a+g.chapters.length,0);
+      const box=h('div',{class:'revbox'});
+      box.append(h('div',{class:'revh'},h('b',null,'Detected syllabus'),h('small',null,ex.groups.length+(ex.groups.length===1?' subject · ':' subjects · ')+n+(n===1?' chapter':' chapters'))));
+      ex.groups.forEach(g=>box.append(h('div',{class:'revrow'},h('b',null,g.subject),h('span',null,g.chapters.join(' · ')))));
+      if(ex.ignored)box.append(h('p',{class:'note',style:'margin-top:10px'},'Ignored '+ex.ignored+' line'+(ex.ignored===1?'':'s')+' of notice text — logos, headings, dates and timings.'));
+      if(assumed)box.append(h('p',{class:'note',style:'margin-top:6px'},'The photo didn’t show which subject some chapters belonged to, so they were filed under '+assumed+'. Pick a different subject below if that’s wrong.'));
+      const gen=ex.groups.find(g=>g.subject==='General');
+      if(gen&&gen.chapters.length){
+        const opts=[...new Set([...ex.groups.filter(g=>g!==gen).map(g=>g.subject),...S.subjects.map(s=>s.n)])].filter(n=>n.toLowerCase()!=='general');
+        const sel=h('select',{style:'width:auto;min-width:130px'},opts.map(n=>h('option',{value:n},n)));
+        const miss=S.subjects.map(s=>s.n).find(n=>!ex.groups.some(g=>g!==gen&&g.subject.toLowerCase()===n.toLowerCase()));
+        if(miss)sel.value=miss;
+        box.append(h('div',{class:'row wrap',style:'margin-top:10px;align-items:center;gap:8px'},h('span',{class:'note'},'File '+gen.chapters.length+' unlabelled chapter'+(gen.chapters.length===1?'':'s')+' under'),sel,
+          h('button',{class:'btn sm ink',onclick:()=>{takeOrphans(ex,sel.value);ex.unassigned=0;ta.value=toSyllabusText(ex.groups);S.sylDraft=ta.value;save();upd();drawReview(ex,raw);toast('Moved to '+sel.value)}},'Move')));
+      }
+      if(ex.testDate)box.append(h('div',{class:'row wrap',style:'margin-top:10px'},h('button',{class:'btn sm',onclick:()=>{S.exam.date=ex.testDate;save();toast('Exam date set to '+dl(ex.testDate,{day:'numeric',month:'short',year:'numeric'}));render()}},'Use '+dl(ex.testDate,{day:'numeric',month:'short',year:'numeric'})+' as exam date'),h('span',{class:'note'},'found on the notice')));
+      box.append(h('div',{class:'row wrap',style:'margin-top:12px'},
+        h('button',{class:'btn sm ink',onclick:()=>{ta.value=toSyllabusText(ex.groups);S.sylDraft=ta.value;save();upd();toast('Syllabus set from the photo')}},'Use these chapters'),
+        h('button',{class:'btn sm',onclick:()=>{ta.value=(ta.value.trim()?ta.value.replace(/\s*$/,'')+'\n\n':'')+raw;S.sylDraft=ta.value;save();upd();toast('Raw text added below')}},'Add the raw text too')));
+      revBox.append(box);
+    }else if(raw){
+      revBox.append(h('div',{class:'revbox'},h('div',{class:'revh'},h('b',null,'No clear syllabus found'),h('small',null,'raw text only')),h('p',{class:'note'},'This image didn’t look like a subject-and-chapters list, so the text was added to the box. Delete the noise and keep the chapters.')));
+    }
+  };
   const drop=h('div',{class:'drop',onclick:()=>file.click()},
     h('div',{class:'ic'},sv('svg',{viewBox:'0 0 24 24'},sv('path',{d:'M4 16.5 8.5 12l3.5 3.5L15 12l5 5M4 5h16v14H4z'}))),
     h('div',{style:'flex:1;min-width:0'},h('b',null,'Or upload a photo of your syllabus'),h('small',null,'Read on your device — JPG, PNG or a screenshot')),pick);
@@ -1031,18 +1151,34 @@ function planForm(){
     const f=file.files&&file.files[0];if(!f)return;
     pick.disabled=true;pick.textContent='Reading…';stat.textContent='Reading the photo — the first time takes a moment…';
     try{
-      const txt=await ocrImage(f,p=>{stat.textContent='Reading the photo… '+Math.round(p*100)+'%';pick.textContent=Math.round(p*100)+'%'});
-      if(!txt.trim())throw new Error('empty');
-      ta.value=(ta.value.trim()?ta.value.replace(/\s*$/,'')+'\n\n':'')+txt.trim();
-      S.sylDraft=ta.value;save();upd();
-      stat.textContent='Text added above — fix any garbled words before you generate.';
-      toast('Syllabus read from the photo');
+      const txt=(await ocrImage(f,p=>{stat.textContent='Reading the photo… '+Math.round(p*100)+'%';pick.textContent=Math.round(p*100)+'%'})).trim();
+      if(!txt)throw new Error('empty');
+      S.ocrRaw=txt;save();
+      const ex=extractSyllabus(txt);
+      let assumed=null;
+      if(ex.unassigned>=2){
+        const gen=ex.groups.find(g=>g.subject==='General');
+        const fam=n=>{const l=String(n).toLowerCase();return /bio|botany|zoology/.test(l)?'biology':l};
+        const detected=ex.groups.filter(g=>g!==gen).map(g=>fam(g.subject));
+        const missing=S.subjects.map(s=>s.n).filter(n=>!detected.includes(fam(n)));
+        if(gen&&missing.length===1&&takeOrphans(ex,missing[0])){ex.unassigned=0;assumed=missing[0]}
+      }
+      if(ex.groups.length){
+        ta.value=toSyllabusText(ex.groups);S.sylDraft=ta.value;save();upd();drawReview(ex,txt,assumed);
+        stat.textContent='Read '+ex.groups.length+' subject'+(ex.groups.length===1?'':'s')+' — check the list below, then generate.';
+        toast('Syllabus detected from the photo');
+      }else{
+        ta.value=(ta.value.trim()?ta.value.replace(/\s*$/,'')+'\n\n':'')+txt;
+        S.sylDraft=ta.value;save();upd();drawReview(null,txt);
+        stat.textContent='Couldn’t structure this image — the text is in the box so you can fix it.';
+        toast('Text added — check it before generating',4200);
+      }
     }catch(e){
       stat.textContent='';
       toast(e.message==='network'?'The photo reader needs internet the first time. Connect and try again.':'Couldn’t read that image — try a sharper, flat, well-lit photo.',5200)
     }finally{pick.disabled=false;pick.textContent='Choose photo';file.value=''}
   };
-  c.append(h('label',{class:'lbl'},'Your syllabus'),ta,drop,file,stat,prev,
+  c.append(h('label',{class:'lbl'},'Your syllabus'),ta,drop,file,stat,revBox,prev,
     h('div',{class:'three',style:'margin-top:14px'},
       h('div',null,h('label',{class:'lbl'},'Hours per day'),hrs),
       h('div',null,h('label',{class:'lbl'},'Week'),dpw),
