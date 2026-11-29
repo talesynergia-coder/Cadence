@@ -7,7 +7,7 @@ A standalone study app. Paper-and-ink look that re-colours itself to the song yo
   daily goal ring + streak, today's plan, spaced-revision queue, generated soundscapes
 - Music: link Spotify, browse playlists / liked / recent / search, play, queue, mini player on every screen
 - App colour: Match song (album-art colours), Custom (any colour), or Classic — Settings → App colour
-- Plan: paste your syllabus, set hours per day / study days / session length, and Cadence builds a day-by-day planner —
+- Plan: paste your syllabus, set hours per day / plan length in days / study days per week / session length, and Cadence builds a day-by-day planner —
   exam-weighted chapter allocation, interleaved subjects, built-in spaced revision (1, 3, 7, 21, 45 days), slack and rest days.
   One tap pushes the next 7 days into Today's plan and adds the chapters to Syllabus
 - Syllabus photos & test notices: pick a photo or screenshot of a syllabus, test notice or table and Cadence reads it on-device (Tesseract.js, fetched once). It finds the subjects, splits their chapter lists (commas, "+", semicolons), skips logos, session/phase lines, dates and timings, normalises lines like "Class 12th Full Syllabus", and shows a review card before anything is added — with a test date you can set as the exam date in one tap. If a subject label can't be read, its chapters are filed under the missing subject and clearly flagged, with a one-tap subject picker

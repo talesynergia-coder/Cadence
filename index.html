@@ -1008,7 +1008,10 @@ function parseSyllabus(text){return extractSyllabus(text).groups}
 const toSyllabusText=groups=>groups.map(g=>g.subject+':\n'+g.chapters.map(c=>'- '+c).join('\n')).join('\n\n');
 function genPlan(cfg,groups,weights){
   const start=cfg.start||today(),exam=cfg.examDate||S.exam.date;
-  let last=addDays(exam,-1);if(pd(last)<pd(start))last=start;
+  let examEnd=addDays(exam,-1);if(pd(examEnd)<pd(start))examEnd=start;
+  let last=cfg.days>0?addDays(start,Math.round(cfg.days)-1):examEnd,clamped=false;
+  if(pd(last)>pd(examEnd)){last=examEnd;clamped=true}
+  if(pd(last)<pd(start))last=start;
   const offCount=clamp(7-(cfg.daysPerWeek||6),0,3);
   const isOff=dw=>(offCount>=1&&dw===0)||(offCount>=2&&dw===6)||(offCount>=3&&dw===5);
   const work=[],all=[];
@@ -1066,7 +1069,7 @@ function genPlan(cfg,groups,weights){
   units.forEach(u=>delete u._done);
   const totalMin=days.reduce((a,d)=>a+d.blocks.reduce((x,b)=>x+b.min,0),0);
   const workDays=work.length;
-  return{cfg:Object.assign({},cfg,{start,examDate:exam,last,dailyMin,blockMin,daysPerWeek:cfg.daysPerWeek||6}),weights:Object.assign({},weights),units,days,totalMin,workDays,
+  return{cfg:Object.assign({},cfg,{start,examDate:exam,last,dailyMin,blockMin,daysPerWeek:cfg.daysPerWeek||6}),weights:Object.assign({},weights),units,days,totalMin,workDays,clamped,
     unscheduled:unscheduled.map(u=>u.subject+' · '+u.chapter),tight:unscheduled.length>0||learnBudget<units.length*20,capacity,created:Date.now(),applied:null}
 }
 function vPlan(){
@@ -1084,6 +1087,8 @@ function planForm(){
   ta.value=(S.plan&&S.plan.text)||S.sylDraft||chaptersToText();
   const pc=S.planCfg||{},dflt=S.plan?S.plan.cfg:{};
   const hrs=h('input',{type:'number',min:.5,max:16,step:.5,inputmode:'decimal',value:(pc.dailyMin||dflt.dailyMin||S.goalMin)/60});
+  const untilExam=Math.max(1,Math.round((pd(addDays(S.exam.date,-1))-pd(today()))/864e5)+1);
+  const len=h('input',{type:'number',min:1,max:400,step:1,inputmode:'numeric',value:(pc.days||dflt.days||untilExam)});
   const dpw=h('select',null,[7,6,5,4].map(n=>h('option',{value:n,selected:String(n)===String(pc.daysPerWeek||dflt.daysPerWeek||6)},n+' study days / week')));
   const blk=h('select',null,[30,45,50,60,90].map(n=>h('option',{value:n,selected:String(n)===String(pc.blockMin||dflt.blockMin||50)},n+' min blocks')));
   const prev=h('div',{style:'margin-top:12px'});
@@ -1098,11 +1103,13 @@ function planForm(){
         g.subject+' · '+g.chapters.length,h('span',{style:'font-size:9.5px;font-weight:800;letter-spacing:.08em;opacity:'+(cur==='normal'?'.55':'1')},PRI[['low','normal','high'].indexOf(cur)])))
     });
     prev.append(chips);
-    const days=Math.max(1,Math.round((pd(addDays(S.exam.date,-1))-pd(today()))/864e5)+1);
-    prev.append(h('p',{class:'note',style:'margin-top:8px'},'About '+days+' calendar day'+(days>1?'s':'')+' until the exam — roughly '+fm(Math.round(days*(+hrs.value||6)*60*.85))+' of focused study at this pace.'))
+    const runDays=Math.max(1,Math.min(400,Math.round(+len.value||untilExam)));
+    const examEnd=addDays(S.exam.date,-1),rawEnd=addDays(today(),runDays-1),end=pd(rawEnd)>pd(examEnd)?examEnd:rawEnd;
+    prev.append(h('p',{class:'note',style:'margin-top:8px'},'Roughly '+fm(Math.round(runDays*(+hrs.value||6)*60*.85))+' of focused study, '+dl(today(),{day:'numeric',month:'short'})+' → '+dl(end,{day:'numeric',month:'short'})+(pd(rawEnd)>pd(examEnd)?' — capped so it ends before your exam (set the exam date in Settings for a longer run).':' at this pace.')))
   };
   ta.oninput=()=>{S.sylDraft=ta.value;queueSave();upd()};
   hrs.oninput=()=>{S.planCfg=Object.assign({},S.planCfg,{dailyMin:Math.round(clamp(+hrs.value||6,.5,16)*60)});queueSave();upd()};
+  len.oninput=()=>{S.planCfg=Object.assign({},S.planCfg,{days:Math.round(clamp(+len.value||untilExam,1,400))});queueSave();upd()};
   dpw.onchange=()=>{S.planCfg=Object.assign({},S.planCfg,{daysPerWeek:+dpw.value});queueSave();upd()};
   blk.onchange=()=>{S.planCfg=Object.assign({},S.planCfg,{blockMin:+blk.value});queueSave()};
   const file=h('input',{type:'file',accept:'image/*',style:'display:none'});
@@ -1179,16 +1186,17 @@ function planForm(){
     }finally{pick.disabled=false;pick.textContent='Choose photo';file.value=''}
   };
   c.append(h('label',{class:'lbl'},'Your syllabus'),ta,drop,file,stat,revBox,prev,
-    h('div',{class:'three',style:'margin-top:14px'},
+    h('div',{class:'two',style:'margin-top:14px'},
       h('div',null,h('label',{class:'lbl'},'Hours per day'),hrs),
+      h('div',null,h('label',{class:'lbl'},'Plan length (days)'),len),
       h('div',null,h('label',{class:'lbl'},'Week'),dpw),
       h('div',null,h('label',{class:'lbl'},'Session length'),blk)),
     h('button',{class:'btn pri full',style:'margin-top:16px;padding:14px',onclick:()=>{
       const groups=parseSyllabus(ta.value);
       if(!groups.length){toast('Paste your syllabus first');return}
       groups.forEach(g=>ensureSubject(g.subject));
-      const cfg={start:today(),examDate:S.exam.date,dailyMin:Math.round(clamp(+hrs.value||6,.5,16)*60),daysPerWeek:+dpw.value,blockMin:+blk.value};
-      S.plan=genPlan(cfg,groups,Object.assign({},pw));S.plan.text=ta.value;S.sylDraft=ta.value;S.planCfg={dailyMin:cfg.dailyMin,daysPerWeek:cfg.daysPerWeek,blockMin:cfg.blockMin};save();
+      const cfg={start:today(),examDate:S.exam.date,dailyMin:Math.round(clamp(+hrs.value||6,.5,16)*60),daysPerWeek:+dpw.value,blockMin:+blk.value,days:Math.round(clamp(+len.value||0,0,400))};
+      S.plan=genPlan(cfg,groups,Object.assign({},pw));S.plan.text=ta.value;S.sylDraft=ta.value;S.planCfg={dailyMin:cfg.dailyMin,daysPerWeek:cfg.daysPerWeek,blockMin:cfg.blockMin,days:cfg.days};save();
       toast(S.plan.tight?'Plan built — some chapters won’t fit before the exam':'Plan ready · '+fm(S.plan.totalMin)+' across '+S.plan.workDays+' days',4000);render()
     }},S.plan?'Rebuild plan':'Generate plan'),
     h('p',{class:'note',style:'margin-top:10px'},'Cadence schedules 72% of your time for first-time learning, keeps 18% free for spaced revision and leaves the rest as slack, then interleaves subjects so no day is a single block. Your syllabus and settings are saved on this device as you type; everything is computed here.'));
@@ -1201,7 +1209,7 @@ function planResult(p){
   const st=h('div',{class:'stats'});
   [[p.workDays,p.workDays===1?'study day':'study days'],[fm(p.totalMin),'total focus'],[p.units.length,p.units.length===1?'chapter':'chapters'],[fm(p.totalMin/(p.workDays||1)),'per day']]
     .forEach(([a,b])=>st.append(h('div',{class:'stat'},h('b',null,String(a)),h('span',null,b))));
-  c.append(st);
+  c.append(st,h('p',{class:'note',style:'margin:-4px 0 12px'},dl(p.cfg.start,{weekday:'short',day:'numeric',month:'short'})+' → '+dl(p.cfg.last,{weekday:'short',day:'numeric',month:'short'})+' · '+p.workDays+' study day'+(p.workDays===1?'':'s')+(p.clamped?' · ends before your exam':'')));
   if(p.tight){
     const al=h('div',{class:'alert'},h('b',null,'This plan is tight. '),'There isn’t enough time before '+dl(p.cfg.examDate)+' for every chapter at these hours. Raise hours per day or add study days in the form below.');
     if(p.unscheduled.length){const ul=h('ul');p.unscheduled.slice(0,8).forEach(x=>ul.append(h('li',null,x)));if(p.unscheduled.length>8)ul.append(h('li',null,'+'+p.unscheduled.length-8+' more'));al.append(h('div',{style:'margin-top:6px;font-size:12.5px'},'Not scheduled:',ul))}
@@ -1209,8 +1217,8 @@ function planResult(p){
   }
   c.append(h('div',{class:'row wrap',style:'margin:14px 0 10px'},
     h('button',{class:'btn pri',onclick:applyPlan},'Add next 7 days to Today’s plan'),
-    h('button',{class:'btn sm',onclick:()=>{if(confirm('Delete this plan?')){S.plan=null;save();render()}}},'Delete plan')),
-    p.applied?h('p',{class:'note',style:'margin-bottom:10px'},'Added to your tasks on '+dl(p.applied)+'. Blocks stay here as your long-range blueprint.'):null);
+    h('button',{class:'btn sm',onclick:()=>{if(confirm('Delete this plan?')){S.plan=null;save();render()}}},'Delete plan')));
+  if(p.applied)c.append(h('p',{class:'note',style:'margin-bottom:10px'},'Added to your tasks on '+dl(p.applied)+'. Blocks stay here as your long-range blueprint.'));
   const firstOpen=Math.max(0,weeks.findIndex(w=>w.days.some(d=>d.blocks.length)));
   weeks.slice(0,20).forEach((w,i)=>{
     const mins=w.days.reduce((a,d)=>a+d.blocks.reduce((x,b)=>x+b.min,0),0);
