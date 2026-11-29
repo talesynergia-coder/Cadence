@@ -7,8 +7,14 @@ A standalone study app. Paper-and-ink look that re-colours itself to the song yo
   daily goal ring + streak, today's plan, spaced-revision queue, generated soundscapes
 - Music: link Spotify, browse playlists / liked / recent / search, play, queue, mini player on every screen
 - App colour: Match song (album-art colours), Custom (any colour), or Classic — Settings → App colour
+- Plan: paste your syllabus, set hours per day / study days / session length, and Cadence builds a day-by-day planner —
+  exam-weighted chapter allocation, interleaved subjects, built-in spaced revision (1, 3, 7, 21, 45 days), slack and rest days.
+  One tap pushes the next 7 days into Today's plan and adds the chapters to Syllabus
+- Syllabus photos: pick a photo or screenshot of your syllabus and Cadence reads the text on your device (Tesseract.js, fetched once)
+- Saves everything: syllabus text, hours/study-day settings, chapters, sessions, tasks, plan and missed-day reasons are stored on the device and included in backups
 - Syllabus: chapters by subject, "topic left", confidence, auto revision (1, 3, 7, 21, 45 days)
 - Calendar: heat-map month, per-day entries, last-7-days chart, time by subject
+- Missed days: log why you couldn't study (one-tap reasons + a note), shown on Focus when today has no time yet and kept with the day in Calendar
 - Mocks: Physics / Chemistry / Biology marks out of 720, trend chart, weakest-subject callout
 - Glance: full-screen desk board (timer, countdown, today, syllabus)
 
@@ -26,3 +32,6 @@ iPad: Safari → Share → Add to Home Screen (delete any old Cadence icon first
 
 ## Files
 index.html, manifest.webmanifest, sw.js (offline), icons/
+
+## Credits
+Built with a lot of love — and a very special thank-you to my bestie **Varnika**, for the endless encouragement, the honest feedback and for putting up with me while this came together. This one's for you. 💛
