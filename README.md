@@ -34,4 +34,4 @@ iPad: Safari → Share → Add to Home Screen (delete any old Cadence icon first
 index.html, manifest.webmanifest, sw.js (offline), icons/
 
 ## Credits
-Built with a lot of love — and a very special thank-you to my bestie **Varnika**, for the endless encouragement, the honest feedback and for putting up with me while this came together. This one's for you. 💛
+Built with a lot of love — and a very special thank-you to my bestie **Varnika**, for the endless encouragement, the honest feedback and for putting up with me while this came together, and for also giving me this idea, inspiring me with her version of the app first. This one's for you. 💛
